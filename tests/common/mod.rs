@@ -61,11 +61,8 @@ fn fixtures(lib: &Path) {
 /// download that took a while to land.
 #[cfg(unix)]
 pub fn fake_ytdlp(dir: &Path, clip: &Path) -> String {
-    use std::os::unix::fs::PermissionsExt;
-    let bin = dir.join("yt-dlp");
-    let script = format!(
-        "#!/bin/sh\n\
-         [ \"$1\" = --version ] && echo test && exit\n\
+    let body = format!(
+        "[ \"$1\" = --version ] && echo test && exit\n\
          while [ \"$1\" != -P ]; do shift; done\n\
          out=\"$2\"\n\
          while [ $# -gt 1 ]; do shift; done\n\
@@ -75,9 +72,16 @@ pub fn fake_ytdlp(dir: &Path, clip: &Path) -> String {
          echo \"HOARDFILE $out\"\n",
         clip.display()
     );
-    fs::write(&bin, script).unwrap();
-    fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
-    bin.to_str().unwrap().to_string()
+    script(&dir.join("yt-dlp"), &body)
+}
+
+/// Writes an executable shell script and returns its path.
+#[cfg(unix)]
+pub fn script(path: &Path, body: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    path.to_str().unwrap().to_string()
 }
 
 fn free_port() -> u16 {

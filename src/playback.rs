@@ -17,7 +17,7 @@ use tokio::process::Command;
 use crate::{
     config::Config,
     db::params,
-    events::{Event, Task},
+    events::{Event, QueueTask},
     media,
     state::App,
 };
@@ -40,6 +40,14 @@ pub fn request(conn: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Queues a storage folder's failed conversions again. Called once a scan has
+/// found the folder reachable: what failed may have been a drive that was not
+/// mounted, or a full disk.
+pub fn retry_failed(conn: &Connection, root_id: i64) -> Result<()> {
+    conn.execute("UPDATE media SET playback = 1 WHERE root_id = ? AND playback = 3", [root_id])?;
+    Ok(())
+}
+
 struct Next {
     id: i64,
     title: String,
@@ -52,7 +60,7 @@ struct Next {
 fn next(conn: &Connection) -> Result<Option<Next>> {
     Ok(conn
         .query_row(
-            "SELECT id, title, size, file_mtime, audio_codec, (SELECT count(*) FROM media WHERE playback = 1)
+            "SELECT id, title, size, file_mtime, audio_codec, (SELECT count(*) FROM media WHERE playback = 1 AND processed = 1)
              FROM media WHERE playback = 1 AND processed = 1 ORDER BY added_at DESC, id DESC LIMIT 1",
             [],
             |r| {
@@ -72,26 +80,19 @@ fn next(conn: &Connection) -> Result<Option<Next>> {
 /// Converts whatever is waiting, newest first and one at a time, then sleeps
 /// until woken. The state lives in the table, so a restart carries on.
 pub async fn worker(app: App) {
-    let mut task: Option<(Task, u64, u64)> = None;
+    let mut queue = QueueTask::new(&app.tasks, "playback", "Converting videos for playback", "converted");
     loop {
         let Some(job) = app.db.run(|c| next(c)).await.unwrap_or(None) else {
-            if let Some((t, done, failed)) = task.take() {
-                let detail = match failed {
-                    0 => format!("{done} converted"),
-                    n => format!("{} converted, {n} failed", done - n),
-                };
-                if failed > 0 && failed == done { t.fail(detail) } else { t.finish(detail) }
-            }
+            queue.empty();
             app.playback_wake.notified().await;
             continue;
         };
-        let (t, done, failed) = task.get_or_insert_with(|| (app.tasks.start("playback", "Converting videos for playback", 0), 0, 0));
-        t.progress(*done, *done + job.waiting, job.title.clone());
+        queue.next(job.waiting, job.title.clone());
 
         let id = job.id;
-        if let Err(e) = convert(&app, &job).await {
+        let result = convert(&app, &job).await;
+        if let Err(e) = &result {
             tracing::warn!("playback copy of {id}: {e:#}");
-            *failed += 1;
             let marked = app
                 .db
                 .run(move |c| {
@@ -106,7 +107,7 @@ pub async fn worker(app: App) {
                 tokio::time::sleep(std::time::Duration::from_secs(10)).await;
             }
         }
-        *done += 1;
+        queue.finished(result.is_ok());
     }
 }
 

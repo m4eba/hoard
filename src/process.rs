@@ -210,6 +210,8 @@ pub async fn process_media(app: &App, id: i64) -> Result<()> {
     let Some(file) = app.db.run(move |c| media::file(c, id)).await? else { return Ok(()) };
     let kind: String = app.db.run(move |c| Ok(c.query_row("SELECT kind FROM media WHERE id = ?", [id], |r| r.get(0))?)).await?;
     let path = file.path();
+    // Made from what the file was before; a new one is made if it needs one.
+    let _ = tokio::fs::remove_file(playback::path(&app.cfg, id)).await;
     let mut p = match probe(&app.cfg.ffprobe, &path).await {
         Ok(p) => p,
         // An image has a second way to be read below; a video does not.
@@ -242,8 +244,6 @@ pub async fn process_media(app: &App, id: i64) -> Result<()> {
         }
     };
 
-    // Made from what the file was before; a new one is made if it needs one.
-    let _ = tokio::fs::remove_file(playback::path(&app.cfg, id)).await;
     let ver = app
         .db
         .run(move |c| {

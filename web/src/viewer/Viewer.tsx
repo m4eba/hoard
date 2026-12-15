@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getMedia, requestStoryboard, type Media } from '../api';
+import { useServerEvents } from '../components/useServerEvents';
 import { useFifflyLink } from '../fiffly';
 import { useZoomPan } from './useZoomPan';
 import { VideoControls } from './VideoControls';
@@ -25,6 +26,14 @@ export function Viewer() {
   const { data, isLoading, error } = useQuery({
     queryKey: ['media-item', mediaId],
     queryFn: () => getMedia(mediaId),
+  });
+
+  // The viewer is outside the Shell, which keeps every other page current.
+  const queryClient = useQueryClient();
+  useServerEvents((e) => {
+    if ((e.type === 'media' || e.type === 'storyboard') && e.id === mediaId) {
+      void queryClient.invalidateQueries({ queryKey: ['media-item', mediaId] });
+    }
   });
 
   // Back where you came from, or to the library when the viewer was opened
@@ -84,6 +93,28 @@ function Stage({ media: item }: { media: Media }) {
   const [unplayable, setUnplayable] = useState(false);
   const [board, setBoard] = useState(false);
   const storyboard = item.storyboard;
+
+  // A copy finishing while the video is open swaps the source. The position
+  // is read before the element sees the new one, which resets it.
+  const [src, setSrc] = useState(item.playUrl);
+  const resume = useRef<{ time: number; paused: boolean } | null>(null);
+  useEffect(() => {
+    if (src === item.playUrl) return;
+    const el = video.current;
+    const loaded = el && !el.error && el.readyState >= HTMLMediaElement.HAVE_METADATA;
+    resume.current = loaded ? { time: el.currentTime, paused: el.paused } : null;
+    setSrc(item.playUrl);
+  }, [item.playUrl, src]);
+
+  const onLoadedMetadata = useCallback(() => {
+    setUnplayable(false);
+    const el = video.current;
+    const from = resume.current;
+    resume.current = null;
+    if (!el || !from) return;
+    el.currentTime = from.time;
+    if (from.paused) el.pause();
+  }, []);
 
   const toggleStoryboard = useCallback(() => {
     if (item.kind !== 'video') return;
@@ -229,10 +260,10 @@ function Stage({ media: item }: { media: Media }) {
               video.current = el;
               media.current = el;
             }}
-            src={item.playUrl}
+            src={src}
             poster={item.thumbUrl}
             onError={() => setUnplayable(true)}
-            onLoadedMetadata={() => setUnplayable(false)}
+            onLoadedMetadata={onLoadedMetadata}
             className="h-full w-full select-none object-contain"
             // No `controls`: that attribute is what draws the browser's own
             // chrome, including the large centred play button on pause.

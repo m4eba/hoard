@@ -13,7 +13,7 @@ use rusqlite::OptionalExtension;
 use crate::{
     db::{self, params},
     events::{Event, Task},
-    media, paths, process,
+    media, paths, playback, process,
     state::App,
 };
 
@@ -103,7 +103,7 @@ fn apply(conn: &mut rusqlite::Connection, root_id: i64, first_scan: bool, walk: 
             Some((_, size, mtime)) if size == f.size && mtime == f.mtime => {}
             Some((id, _, _)) => {
                 tx.execute(
-                    "UPDATE media SET size = ?, file_mtime = ?, processed = 0 WHERE id = ?",
+                    "UPDATE media SET size = ?, file_mtime = ?, processed = 0, playback = 0 WHERE id = ?",
                     params![f.size, f.mtime, id],
                 )?;
                 summary.changed += 1;
@@ -160,6 +160,7 @@ fn apply(conn: &mut rusqlite::Connection, root_id: i64, first_scan: bool, walk: 
     for dir in &walk.dirs {
         tx.execute("INSERT OR IGNORE INTO folders (root_id, path) VALUES (?, ?)", params![root_id, dir])?;
     }
+    playback::retry_failed(&tx, root_id)?;
     tx.execute("UPDATE roots SET last_scan_at = ? WHERE id = ?", params![now, root_id])?;
     tx.commit()?;
     Ok(summary)
@@ -221,6 +222,7 @@ async fn scan_inner(app: &App, root_id: i64) -> Result<()> {
         process::remove_artifacts(&app.cfg, *id);
     }
     app.work.notify_one();
+    app.playback_wake.notify_one();
 
     let detail = format!(
         "{found} files: {} new, {} moved, {} changed, {} gone",

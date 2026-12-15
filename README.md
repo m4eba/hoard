@@ -122,7 +122,8 @@ Some sites only offer HEVC (Twitch clips, for one), which many browsers play as
 sound without a picture. Such downloads are converted in the background: the
 original stays in its folder untouched, and the viewer plays an H.264 copy kept
 in `<data>/playback`. **Download** always gives the original, and deleting the
-file deletes its copy. Only downloads are converted, not files found by a scan.
+file deletes its copy. A conversion that failed is tried again after the next
+scan. Only downloads are converted, not files found by a scan.
 
 ### fiffly
 

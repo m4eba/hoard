@@ -108,6 +108,47 @@ impl Tasks {
     }
 }
 
+/// One task for a worker's whole queue. It starts with the first item and
+/// ends when the queue is empty; `done` counts since it started, so the bar
+/// reads "37 of 120" across additions.
+pub struct QueueTask {
+    tasks: Tasks,
+    kind: &'static str,
+    label: &'static str,
+    /// What happened to an item that succeeded: "built", "converted".
+    verb: &'static str,
+    running: Option<(Task, u64, u64)>,
+}
+
+impl QueueTask {
+    pub fn new(tasks: &Tasks, kind: &'static str, label: &'static str, verb: &'static str) -> Self {
+        Self { tasks: tasks.clone(), kind, label, verb, running: None }
+    }
+
+    /// The next item is being worked on; `remaining` includes it.
+    pub fn next(&mut self, remaining: u64, title: String) {
+        let (task, done, _) =
+            self.running.get_or_insert_with(|| (self.tasks.start(self.kind, self.label, 0), 0, 0));
+        task.progress(*done, *done + remaining, title);
+    }
+
+    pub fn finished(&mut self, ok: bool) {
+        if let Some((_, done, failed)) = &mut self.running {
+            *done += 1;
+            *failed += u64::from(!ok);
+        }
+    }
+
+    pub fn empty(&mut self) {
+        let Some((task, done, failed)) = self.running.take() else { return };
+        let detail = match failed {
+            0 => format!("{done} {}", self.verb),
+            n => format!("{} {}, {n} failed", done - n, self.verb),
+        };
+        if failed > 0 && failed == done { task.fail(detail) } else { task.finish(detail) }
+    }
+}
+
 /// A handle on one running task. Dropping it without finishing marks it done,
 /// so an early return can never leave a spinner running forever.
 pub struct Task {
