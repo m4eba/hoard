@@ -36,7 +36,10 @@ pub struct Detail {
     pub item: ListItem,
     pub description: String,
     pub source_url: String,
+    /// The original file.
     pub url: String,
+    /// What the player loads: the original, or its H.264 copy.
+    pub play_url: String,
     pub mime: String,
     pub video_codec: String,
     pub audio_codec: String,
@@ -159,7 +162,7 @@ pub fn resolve(conn: &Connection, sel: &Selection) -> Result<Vec<i64>> {
 pub fn get(conn: &Connection, id: i64) -> Result<Option<Detail>> {
     let sql = format!(
         "SELECT {COLUMNS}, m.description, m.source_url, m.video_codec, m.audio_codec, r.name,
-            m.file_mtime, m.processed
+            m.file_mtime, m.processed, m.playback
          FROM media m JOIN roots r ON r.id = m.root_id WHERE m.id = ?"
     );
     Ok(conn
@@ -168,6 +171,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Option<Detail>> {
             let mime = mime_guess::from_path(&item.filename).first_or_octet_stream().to_string();
             Ok(Detail {
                 url: format!("/f/{}", item.id),
+                play_url: crate::playback::url(item.id, r.get(22)?),
                 mime,
                 description: r.get(15)?,
                 source_url: r.get(16)?,

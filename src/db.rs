@@ -5,7 +5,7 @@ use std::{path::Path, time::Duration};
 
 use anyhow::{Context, Result};
 use r2d2_sqlite::SqliteConnectionManager;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
 pub use rusqlite::params;
 
@@ -214,6 +214,12 @@ CREATE TABLE api_tokens (
     created_at INTEGER NOT NULL,
     last_used INTEGER
 );
+"#, r#"
+-- Downloads in a codec few browsers decode get an H.264 copy to play; see
+-- playback.rs. 0 the original plays, 1 waiting for a copy, 2 has one, 3 failed
+ALTER TABLE media ADD COLUMN playback INTEGER NOT NULL DEFAULT 0;
+UPDATE media SET playback = 1 WHERE video_codec = 'hevc' AND source_url != '';
+CREATE INDEX media_playback ON media (playback) WHERE playback = 1;
 "#];
 
 #[derive(Clone)]
@@ -223,6 +229,10 @@ impl Db {
     pub fn open(path: &Path) -> Result<Self> {
         let manager = SqliteConnectionManager::file(path).with_init(|c| {
             c.busy_timeout(Duration::from_secs(10))?;
+            // Taking the write lock up front is what makes that timeout apply:
+            // a transaction that reads first and writes later fails at once
+            // with "database is locked" if another wrote in between.
+            c.set_transaction_behavior(TransactionBehavior::Immediate);
             c.execute_batch(
                 "PRAGMA journal_mode = WAL;
                  PRAGMA synchronous = NORMAL;
@@ -330,6 +340,30 @@ mod tests {
         let (root2, media2) = add(&mut conn);
         assert!(root2 > root && media2 > media);
         drop(conn);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Imports finishing together each read, then write, in a transaction.
+    #[test]
+    fn concurrent_transactions_wait_for_each_other() {
+        let dir = std::env::temp_dir().join(format!("hoard-db-lock-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Db::open(&dir.join("test.db")).unwrap();
+        set_setting(&db.0.get().unwrap(), "n", "0").unwrap();
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| {
+                    for _ in 0..50 {
+                        let mut conn = db.0.get().unwrap();
+                        let tx = conn.transaction().unwrap();
+                        let n: i64 = get_setting(&tx, "n").unwrap().unwrap().parse().unwrap();
+                        set_setting(&tx, "n", &(n + 1).to_string()).unwrap();
+                        tx.commit().unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(get_setting(&db.0.get().unwrap(), "n").unwrap().as_deref(), Some("200"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

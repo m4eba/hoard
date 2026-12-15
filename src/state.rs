@@ -31,6 +31,8 @@ pub struct AppState {
     pub scanning: Mutex<HashSet<i64>>,
     /// Wakes the storyboard worker when its queue gains work.
     pub storyboard_wake: Notify,
+    /// Wakes the playback worker when a video needs a copy browsers can play.
+    pub playback_wake: Notify,
     /// Media whose storyboard is being built right now.
     pub storyboards: Mutex<HashSet<i64>>,
     /// Media being moved, so two moves cannot race over the same file.
@@ -57,6 +59,7 @@ impl AppState {
             publish: Publish::default(),
             work: Notify::new(),
             storyboard_wake: Notify::new(),
+            playback_wake: Notify::new(),
             scanning: Default::default(),
             storyboards: Default::default(),
             moving: Default::default(),

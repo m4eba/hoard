@@ -14,7 +14,7 @@ use tokio::process::Command;
 use crate::{
     db::params,
     events::Event,
-    media,
+    media, playback,
     state::App,
 };
 
@@ -210,6 +210,8 @@ pub async fn process_media(app: &App, id: i64) -> Result<()> {
     let Some(file) = app.db.run(move |c| media::file(c, id)).await? else { return Ok(()) };
     let kind: String = app.db.run(move |c| Ok(c.query_row("SELECT kind FROM media WHERE id = ?", [id], |r| r.get(0))?)).await?;
     let path = file.path();
+    // Made from what the file was before; a new one is made if it needs one.
+    let _ = tokio::fs::remove_file(playback::path(&app.cfg, id)).await;
     let mut p = match probe(&app.cfg.ffprobe, &path).await {
         Ok(p) => p,
         // An image has a second way to be read below; a video does not.
@@ -252,11 +254,13 @@ pub async fn process_media(app: &App, id: i64) -> Result<()> {
                  WHERE id = ?",
                 params![duration, p.width, p.height, p.video_codec, p.audio_codec, has_thumb, id],
             )?;
+            playback::request(c, id)?;
             Ok(c.query_row("SELECT thumb_ver FROM media WHERE id = ?", [id], |r| r.get::<_, i64>(0))?)
         })
         .await?;
     app.events.send(Event::Media { id, thumb_url: media::thumb_url(id, ver) });
     app.storyboard_wake.notify_one();
+    app.playback_wake.notify_one();
     Ok(())
 }
 
@@ -264,5 +268,6 @@ pub async fn process_media(app: &App, id: i64) -> Result<()> {
 pub fn remove_artifacts(cfg: &crate::config::Config, id: i64) {
     let _ = std::fs::remove_file(thumb_path(cfg, id));
     let _ = std::fs::remove_file(storyboard_path(cfg, id));
+    let _ = std::fs::remove_file(playback::path(cfg, id));
     let _ = std::fs::remove_file(cfg.meta_dir().join(format!("{id}.info.json")));
 }

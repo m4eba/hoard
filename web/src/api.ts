@@ -107,7 +107,10 @@ export type Storyboard =
 export type Media = ListItem & {
   description: string;
   sourceUrl: string;
+  /** The original file. */
   url: string;
+  /** What to play: the original, or an H.264 copy of it. */
+  playUrl: string;
   mime: string;
   videoCodec: string;
   audioCodec: string;

@@ -13,7 +13,7 @@ use rusqlite::OptionalExtension;
 use crate::{
     db::{self, params},
     events::{Event, Task},
-    media, paths, process,
+    media, paths, playback, process,
     state::App,
 };
 
@@ -29,6 +29,15 @@ struct Found {
 struct Walk {
     files: Vec<Found>,
     dirs: Vec<String>,
+}
+
+/// A file's modification time as the library stores and compares it.
+pub fn mtime(meta: &std::fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 fn walk(root: &Path, task: &Task) -> Result<Walk> {
@@ -54,13 +63,7 @@ fn walk(root: &Path, task: &Task) -> Result<Walk> {
         let Some(kind) = paths::media_kind(entry.path()) else { continue };
         let Some((folder, filename)) = paths::split_relative(root, entry.path()) else { continue };
         let Ok(meta) = entry.metadata() else { continue };
-        let mtime = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        out.files.push(Found { folder, filename, kind, size: meta.len() as i64, mtime });
+        out.files.push(Found { folder, filename, kind, size: meta.len() as i64, mtime: mtime(&meta) });
         if out.files.len() % 500 == 0 {
             task.progress(0, 0, format!("{} files found", out.files.len()));
         }
@@ -100,7 +103,7 @@ fn apply(conn: &mut rusqlite::Connection, root_id: i64, first_scan: bool, walk: 
             Some((_, size, mtime)) if size == f.size && mtime == f.mtime => {}
             Some((id, _, _)) => {
                 tx.execute(
-                    "UPDATE media SET size = ?, file_mtime = ?, processed = 0 WHERE id = ?",
+                    "UPDATE media SET size = ?, file_mtime = ?, processed = 0, playback = 0 WHERE id = ?",
                     params![f.size, f.mtime, id],
                 )?;
                 summary.changed += 1;
@@ -157,6 +160,7 @@ fn apply(conn: &mut rusqlite::Connection, root_id: i64, first_scan: bool, walk: 
     for dir in &walk.dirs {
         tx.execute("INSERT OR IGNORE INTO folders (root_id, path) VALUES (?, ?)", params![root_id, dir])?;
     }
+    playback::retry_failed(&tx, root_id)?;
     tx.execute("UPDATE roots SET last_scan_at = ? WHERE id = ?", params![now, root_id])?;
     tx.commit()?;
     Ok(summary)
@@ -218,6 +222,7 @@ async fn scan_inner(app: &App, root_id: i64) -> Result<()> {
         process::remove_artifacts(&app.cfg, *id);
     }
     app.work.notify_one();
+    app.playback_wake.notify_one();
 
     let detail = format!(
         "{found} files: {} new, {} moved, {} changed, {} gone",

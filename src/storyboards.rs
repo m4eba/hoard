@@ -19,7 +19,7 @@ use tokio::process::Command;
 
 use crate::{
     db::{self, params},
-    events::{Event, Task},
+    events::{Event, QueueTask},
     media,
     process::{ffmpeg_frame, storyboard_path},
     state::App,
@@ -95,9 +95,7 @@ pub fn clear(conn: &Connection) -> Result<usize> {
 
 /// Works through the queue, then sleeps until something is added.
 pub async fn worker(app: App) {
-    // The aggregate task lives while the queue has work; `done` and `failed`
-    // count since it started, so the bar reads "37 of 120" across additions.
-    let mut task: Option<(Task, u64, u64)> = None;
+    let mut queue = QueueTask::new(&app.tasks, "storyboards", "Building storyboards", "built");
     loop {
         let next: Option<(i64, String, i64)> = app
             .db
@@ -118,19 +116,12 @@ pub async fn worker(app: App) {
             .unwrap_or(None);
 
         let Some((id, title, remaining)) = next else {
-            if let Some((t, done, failed)) = task.take() {
-                let detail = match failed {
-                    0 => format!("{done} built"),
-                    n => format!("{} built, {n} failed", done - n),
-                };
-                if failed > 0 && failed == done { t.fail(detail) } else { t.finish(detail) }
-            }
+            queue.empty();
             app.storyboard_wake.notified().await;
             continue;
         };
 
-        let (t, done, failed) = task.get_or_insert_with(|| (app.tasks.start("storyboards", "Building storyboards", 0), 0, 0));
-        t.progress(*done, *done + remaining as u64, title);
+        queue.next(remaining as u64, title);
 
         app.storyboards.lock().unwrap().insert(id);
         let result = build(&app, id).await;
@@ -141,9 +132,8 @@ pub async fn worker(app: App) {
             .await;
         if let Err(e) = &result {
             tracing::warn!("storyboard for {id}: {e:#}");
-            *failed += 1;
         }
-        *done += 1;
+        queue.finished(result.is_ok());
         app.events.send(Event::Storyboard { id, ready: result.is_ok() });
     }
 }

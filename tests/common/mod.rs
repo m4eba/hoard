@@ -56,6 +56,34 @@ fn fixtures(lib: &Path) {
     ffmpeg(&["-f", "lavfi", "-i", "testsrc=size=200x100", "-frames:v", "1", &out("photo.png")]);
 }
 
+/// A stand-in for yt-dlp, for `HOARD_YTDLP_BIN`: "downloads" `clip` under the
+/// last part of the URL. The file's time is in the past, as it is for a real
+/// download that took a while to land.
+#[cfg(unix)]
+pub fn fake_ytdlp(dir: &Path, clip: &Path) -> String {
+    let body = format!(
+        "[ \"$1\" = --version ] && echo test && exit\n\
+         while [ \"$1\" != -P ]; do shift; done\n\
+         out=\"$2\"\n\
+         while [ $# -gt 1 ]; do shift; done\n\
+         out=\"$out/${{1##*/}}.mp4\"\n\
+         cp '{}' \"$out\"\n\
+         touch -d '2026-01-02 03:04:05' \"$out\"\n\
+         echo \"HOARDFILE $out\"\n",
+        clip.display()
+    );
+    script(&dir.join("yt-dlp"), &body)
+}
+
+/// Writes an executable shell script and returns its path.
+#[cfg(unix)]
+pub fn script(path: &Path, body: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    path.to_str().unwrap().to_string()
+}
+
 fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
