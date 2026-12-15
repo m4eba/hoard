@@ -88,6 +88,9 @@ impl Config {
     pub fn storyboards_dir(&self) -> PathBuf {
         self.data_dir.join("storyboards")
     }
+    pub fn playback_dir(&self) -> PathBuf {
+        self.data_dir.join("playback")
+    }
     pub fn meta_dir(&self) -> PathBuf {
         self.data_dir.join("meta")
     }

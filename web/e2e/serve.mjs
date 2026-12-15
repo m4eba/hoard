@@ -26,6 +26,24 @@ ffmpeg(
 );
 ffmpeg('-f', 'lavfi', '-i', 'testsrc=size=200x100', '-frames:v', '1', path.join(lib, 'photo.png'));
 
+// Stands in for yt-dlp: every link "downloads" the same HEVC clip.
+const clip = path.join(dir, 'hevc.mp4');
+ffmpeg(
+  '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=10:duration=2',
+  '-c:v', 'libx265', '-x265-params', 'log-level=error', '-tag:v', 'hvc1', '-pix_fmt', 'yuv420p', clip,
+);
+const ytdlp = path.join(dir, 'yt-dlp');
+fs.writeFileSync(
+  ytdlp,
+  `#!/bin/sh
+[ "$1" = --version ] && echo test && exit
+while [ "$1" != -P ]; do shift; done
+cp '${clip}' "$2/dance.mp4"
+echo "HOARDFILE $2/dance.mp4"
+`,
+  { mode: 0o755 },
+);
+
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('HOARD_')));
 const child = spawn(bin, [], {
   stdio: 'inherit',
@@ -34,6 +52,7 @@ const child = spawn(bin, [], {
     HOARD_DATA_DIR: path.join(dir, 'data'),
     HOARD_LISTEN: `127.0.0.1:${port}`,
     HOARD_ROOTS: lib,
+    HOARD_YTDLP_BIN: ytdlp,
     HOARD_YTDLP_AUTO_UPDATE: 'false',
   },
 });

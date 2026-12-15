@@ -8,6 +8,7 @@ mod imports;
 mod media;
 mod ops;
 mod paths;
+mod playback;
 mod process;
 mod publish;
 mod scan;
@@ -56,10 +57,10 @@ async fn serve() -> Result<()> {
     for dir in [cfg.data_dir.clone(), cfg.thumbs_dir(), cfg.storyboards_dir(), cfg.meta_dir(), cfg.tmp_dir()] {
         std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     }
-    // Leftovers from downloads and storyboards interrupted by a restart.
+    // Leftovers from downloads, storyboards and conversions interrupted by a restart.
     if let Ok(entries) = std::fs::read_dir(cfg.tmp_dir()) {
         for e in entries.flatten() {
-            let _ = std::fs::remove_dir_all(e.path());
+            let _ = if e.path().is_dir() { std::fs::remove_dir_all(e.path()) } else { std::fs::remove_file(e.path()) };
         }
     }
     check_tool(&cfg.ffmpeg, "-version").await;
@@ -87,6 +88,7 @@ async fn serve() -> Result<()> {
 
     tokio::spawn(process::worker(app.clone()));
     tokio::spawn(storyboards::worker(app.clone()));
+    tokio::spawn(playback::worker(app.clone()));
     tokio::spawn(imports::dispatcher(app.clone()));
     tokio::spawn(scan::scheduler(app.clone()));
     tokio::spawn(ytdlp::Ytdlp::updater(app.clone()));

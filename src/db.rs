@@ -214,6 +214,12 @@ CREATE TABLE api_tokens (
     created_at INTEGER NOT NULL,
     last_used INTEGER
 );
+"#, r#"
+-- Downloads in a codec few browsers decode get an H.264 copy to play; see
+-- playback.rs. 0 the original plays, 1 waiting for a copy, 2 has one, 3 failed
+ALTER TABLE media ADD COLUMN playback INTEGER NOT NULL DEFAULT 0;
+UPDATE media SET playback = 1 WHERE video_codec = 'hevc' AND source_url != '';
+CREATE INDEX media_playback ON media (playback) WHERE playback = 1;
 "#];
 
 #[derive(Clone)]

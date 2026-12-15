@@ -13,6 +13,7 @@ export default defineConfig({
     proxy: {
       '/api': { target: api, changeOrigin: true },
       '/f': { target: api, changeOrigin: true },
+      '^/p/\\d+$': { target: api, changeOrigin: true },
       '/t': { target: api, changeOrigin: true },
       '/s': { target: api, changeOrigin: true },
       '/.well-known': { target: api, changeOrigin: true },

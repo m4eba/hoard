@@ -86,7 +86,7 @@ All configuration is environment variables.
 | Variable | Default | |
 |---|---|---|
 | `HOARD_LISTEN` | `127.0.0.1:8150` | Address to listen on |
-| `HOARD_DATA_DIR` | `./data` | Database, thumbnails, storyboards, metadata, yt-dlp environment |
+| `HOARD_DATA_DIR` | `./data` | Database, thumbnails, storyboards, playback copies, metadata, yt-dlp environment |
 | `HOARD_PASSWORD` | — | Require this password |
 | `HOARD_PASSWORD_HASH` | — | The same, as an argon2 hash from `hoard hash-password` |
 | `HOARD_SECURE_COOKIES` | `false` | Mark the session cookie `Secure` (set behind HTTPS) |
@@ -117,6 +117,12 @@ every browser can play.
 Downloads go to the folder chosen on the import page, the default download
 folder from Settings, or the first storage folder. yt-dlp's metadata is kept
 as `<data>/meta/<id>.info.json`.
+
+Some sites only offer HEVC (Twitch clips, for one), which many browsers play as
+sound without a picture. Such downloads are converted in the background: the
+original stays in its folder untouched, and the viewer plays an H.264 copy kept
+in `<data>/playback`. **Download** always gives the original, and deleting the
+file deletes its copy. Only downloads are converted, not files found by a scan.
 
 ### fiffly
 

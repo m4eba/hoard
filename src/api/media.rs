@@ -20,7 +20,7 @@ use crate::{
     events::Event,
     imports, media,
     ops::{self, Place},
-    paths, process,
+    paths, playback, process,
     search::{self, Filter},
     state::App,
     storyboards,
@@ -379,6 +379,15 @@ pub(super) async fn serve(path: std::path::PathBuf, req: Request, cache: &'stati
 pub async fn serve_file(State(app): State<App>, Path(id): Path<i64>, req: Request) -> ApiResult<Response> {
     let file = app.db.run(move |c| media::file(c, id)).await?.ok_or_else(|| not_found("media"))?;
     serve(file.path(), req, "private, no-cache").await
+}
+
+/// The copy made for playing, or the original where there is none.
+pub async fn serve_playback(State(app): State<App>, Path(id): Path<i64>, req: Request) -> ApiResult<Response> {
+    let copy = playback::path(&app.cfg, id);
+    if copy.is_file() {
+        return serve(copy, req, "private, no-cache").await;
+    }
+    serve_file(State(app), Path(id), req).await
 }
 
 /// Thumbnail and storyboard URLs carry a version, so they never change

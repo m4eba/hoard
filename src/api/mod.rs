@@ -59,6 +59,7 @@ pub fn router(app: App) -> Router {
         .route("/api/fiffly/connections/{id}", axum::routing::delete(fiffly::revoke))
         .route("/api/media/{id}/fiffly", get(fiffly::link))
         .route("/f/{id}", get(media::serve_file))
+        .route("/p/{id}", get(media::serve_playback))
         .route("/t/{id}", get(media::serve_thumb))
         .route("/s/{id}", get(media::serve_storyboard))
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require));

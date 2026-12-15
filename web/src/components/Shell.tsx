@@ -128,6 +128,7 @@ function useLibraryEvents() {
         break;
       case 'media':
         patchThumb(queryClient, e.id, e.thumbUrl);
+        void queryClient.invalidateQueries({ queryKey: ['media-item', e.id] });
         break;
       case 'storyboard':
         void queryClient.invalidateQueries({ queryKey: ['media-item', e.id] });

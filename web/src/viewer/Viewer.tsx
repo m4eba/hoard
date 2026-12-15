@@ -229,9 +229,10 @@ function Stage({ media: item }: { media: Media }) {
               video.current = el;
               media.current = el;
             }}
-            src={item.url}
+            src={item.playUrl}
             poster={item.thumbUrl}
             onError={() => setUnplayable(true)}
+            onLoadedMetadata={() => setUnplayable(false)}
             className="h-full w-full select-none object-contain"
             // No `controls`: that attribute is what draws the browser's own
             // chrome, including the large centred play button on pause.

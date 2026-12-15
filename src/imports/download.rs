@@ -21,7 +21,7 @@ use crate::{
     events::Event,
     media,
     ops::{self, Place},
-    paths, process,
+    paths, process, scan,
     state::App,
     ytdlp::Ytdlp,
 };
@@ -226,7 +226,11 @@ async fn land(app: &App, job_id: i64, file: &Path) -> Result<i64> {
     let description = str_field("description");
     let job_url: String = app.db.run(move |c| Ok(c.query_row("SELECT url FROM import_jobs WHERE id = ?", [job_id], |r| r.get(0))?)).await?;
     let source = Some(str_field("webpage_url")).filter(|u| !u.is_empty()).unwrap_or(job_url);
-    let size = tokio::fs::metadata(&target).await?.len() as i64;
+    let meta = tokio::fs::metadata(&target).await?;
+    let size = meta.len() as i64;
+    // The file's own time, not now: the next scan would take a mismatch for a
+    // changed file and process, and convert, the download all over again.
+    let file_mtime = scan::mtime(&meta);
     let kind = paths::media_kind(&target).unwrap_or("video").to_string();
 
     let media_id = app
@@ -247,7 +251,7 @@ async fn land(app: &App, job_id: i64, file: &Path) -> Result<i64> {
                     description: &description,
                     source_url: &source,
                     size,
-                    file_mtime: now,
+                    file_mtime,
                     added_at: now,
                 },
             )?;

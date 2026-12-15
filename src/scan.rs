@@ -31,6 +31,15 @@ struct Walk {
     dirs: Vec<String>,
 }
 
+/// A file's modification time as the library stores and compares it.
+pub fn mtime(meta: &std::fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
 fn walk(root: &Path, task: &Task) -> Result<Walk> {
     let mut out = Walk::default();
     let entries = walkdir::WalkDir::new(root).into_iter().filter_entry(|e| {
@@ -54,13 +63,7 @@ fn walk(root: &Path, task: &Task) -> Result<Walk> {
         let Some(kind) = paths::media_kind(entry.path()) else { continue };
         let Some((folder, filename)) = paths::split_relative(root, entry.path()) else { continue };
         let Ok(meta) = entry.metadata() else { continue };
-        let mtime = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        out.files.push(Found { folder, filename, kind, size: meta.len() as i64, mtime });
+        out.files.push(Found { folder, filename, kind, size: meta.len() as i64, mtime: mtime(&meta) });
         if out.files.len() % 500 == 0 {
             task.progress(0, 0, format!("{} files found", out.files.len()));
         }
